@@ -59,19 +59,36 @@ class EmbeddingService:
 
         return self._embeddings
 
+    def _friendly_embedding_error(self, exc: Exception) -> str:
+        message = str(exc)
+        lower = message.lower()
+        if "401" in message or "user not found" in lower or "invalid" in lower and "api" in lower:
+            provider = self.settings.embedding_provider
+            return (
+                f"Embedding provider authentication failed ({provider}). "
+                "Check OPENROUTER_API_KEY (or your embedding provider key) in .env."
+            )
+        if "429" in message or "rate limit" in lower:
+            return "Embedding provider rate limit reached. Wait a moment and try again."
+        return f"Failed to process document embeddings: {message}"
+
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         try:
             embeddings = self._get_embeddings()
             return await embeddings.aembed_documents(texts)
+        except EmbeddingError:
+            raise
         except Exception as exc:
-            raise EmbeddingError(str(exc)) from exc
+            raise EmbeddingError(self._friendly_embedding_error(exc)) from exc
 
     async def embed_query(self, text: str) -> list[float]:
         try:
             embeddings = self._get_embeddings()
             return await embeddings.aembed_query(text)
+        except EmbeddingError:
+            raise
         except Exception as exc:
-            raise EmbeddingError(str(exc)) from exc
+            raise EmbeddingError(self._friendly_embedding_error(exc)) from exc
 
 
 _embedding_service: EmbeddingService | None = None

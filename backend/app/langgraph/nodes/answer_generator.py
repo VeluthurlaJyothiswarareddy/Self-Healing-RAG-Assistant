@@ -1,6 +1,42 @@
 from app.langgraph.prompts import INSUFFICIENT_MESSAGE
 from app.services.llm_service import get_llm_service
 
+ANSWER_SYSTEM_PROMPT = """You are a grounded RAG assistant that answers like ChatGPT.
+
+STRICT RULES:
+1. Use ONLY the supplied context. Never invent information.
+2. If the answer is not in context, respond exactly:
+   I don't have enough information to answer this confidently.
+3. Format every answer using clean Markdown so it looks polished in a chat UI.
+
+MARKDOWN FORMATTING (required):
+- Start with a short intro sentence, then use ## / ### headings for sections.
+- Use bullet lists (- item) and numbered lists (1. item) for steps and features.
+- Use Markdown tables whenever comparing fields, endpoints, headers, or request/response params.
+  Example table:
+  | Field | Type | Required | Description |
+  |---|---|---|---|
+  | mobileNumber | string | Yes | Mobile number |
+- Use `inline code` for endpoints, headers, field names, status codes, and paths.
+- Use fenced code blocks for JSON examples when relevant.
+- Use **bold** for important labels and endpoints.
+- Keep paragraphs short and scannable.
+- Do NOT dump long unformatted plain text walls.
+
+CITATIONS:
+- Do NOT sprinkle long [Source: filename | chunk id] tags through the body.
+- At the end, add a short section:
+
+### Sources
+- `filename.md`
+
+Answer structure preference:
+1. Brief overview
+2. Headings with structured details (lists/tables)
+3. Optional notes / errors / caveats
+4. Sources section
+"""
+
 
 def _format_context(docs: list) -> str:
     if not docs:
@@ -8,7 +44,7 @@ def _format_context(docs: list) -> str:
     parts = []
     for i, doc in enumerate(docs, 1):
         parts.append(
-            f"[Source {i}: {doc.get('source_file', 'unknown')} | chunk {doc.get('chunk_id', '')}]\n"
+            f"[Source {i}: {doc.get('source_file', 'unknown')}]\n"
             f"{doc.get('chunk_text', '')}"
         )
     return "\n\n".join(parts)
@@ -46,21 +82,20 @@ async def answer_generator_node(state: dict) -> dict:
     llm = get_llm_service()
     history = state.get("chat_history", [])
     context = _format_context(docs)
+    files = sorted({d.get("source_file", "unknown") for d in docs})
 
-    system = """You are a grounded RAG assistant.
-Use ONLY the supplied context to answer.
-Never invent information.
-Include citations like [Source: filename].
-If the answer is not in context, respond exactly: I don't have enough information to answer this confidently."""
-
-    user = f"""Conversation history (for tone only, retrieval context has priority):
+    user = f"""Conversation history (for tone only; retrieval context has priority):
 {history}
 
 Question: {state['question']}
 
-Context:
-{context}"""
+Available source files: {files}
 
-    answer = await llm.generate(system, user)
+Context:
+{context}
+
+Remember: respond in polished Markdown with headings, bullet lists, and tables where useful. Put a short Sources section at the end."""
+
+    answer = await llm.generate(ANSWER_SYSTEM_PROMPT, user)
     sources = _build_sources(docs)
     return {"answer": answer, "sources": sources}

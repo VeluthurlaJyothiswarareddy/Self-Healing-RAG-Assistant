@@ -19,3 +19,11 @@ body {
   background: #334155;
   border-radius: 3px;
 }
+
+.markdown-body {
+  line-height: 1.6;
+}
+
+.markdown-body table {
+  width: 100%;
+}

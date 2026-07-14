@@ -1,16 +1,40 @@
-# React + Vite
+# Frontend (React + Vite) — SelfHealingRAG
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+This frontend is a React + Vite single-page app that communicates with the FastAPI backend to provide chat, documents, and source display features.
 
-Currently, two official plugins are available:
+Prerequisites
+- Node 16+ and npm (or yarn)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Quick start (development)
+1. Install dependencies:
 
-## React Compiler
+	npm install
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+2. Start the dev server:
 
-## Expanding the ESLint configuration
+	npm run dev
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+3. Open the app in your browser (default: `http://localhost:5173`).
+
+Environment
+- Configure the API base URL using environment variables (e.g. `VITE_API_URL`) before running or building. See `vite.config.js` or `src/services/api.js` for usage.
+
+Build
+
+  npm run build
+  npm run preview
+
+Docker
+
+Use the repository root `frontend/Dockerfile` to build a production image.
+
+Project structure
+- `src/` — React source files
+- `src/components/` — UI components (ChatInput, MessageList, Sidebar, etc.)
+- `src/pages/` — Page views (ChatPage, LoginPage, RegisterPage)
+- `src/services/api.js` — API client used to talk to the backend
+
+Notes
+- Start the backend first and ensure `VITE_API_URL` points to the backend base URL.
+- The interactive frontend is intended for local development and demo; adjust CORS and auth settings in the backend for production.
+

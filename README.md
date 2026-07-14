@@ -297,16 +297,16 @@ Passwords are hashed with **bcrypt**.
 
 ```
 selfHealingRAG/
-├── .example.env              # Environment template (copy to .env)
-├── .env.example              # Same template (alternate name)
 ├── .gitignore
-├── docker-compose.yml
 ├── README.md
 │
 ├── backend/
+│   ├── .env                  # Secrets (not committed) — create from .example.env
+│   ├── .example.env          # Environment template
+│   ├── .env.example          # Same template (alternate name)
 │   ├── app/
 │   │   ├── main.py           # FastAPI entry point
-│   │   ├── config.py         # Settings from .env
+│   │   ├── config.py         # Settings from backend/.env
 │   │   ├── api/              # Route handlers (auth, chat, documents)
 │   │   ├── db/               # MongoDB client, indexes, vector index JSON
 │   │   ├── langgraph/        # Self-healing RAG workflow
@@ -358,8 +358,9 @@ selfHealingRAG/
 git clone <your-repo-url>
 cd selfHealingRAG
 
+cd backend
 cp .example.env .env
-# Edit .env with your MongoDB URI, Groq key, and OpenRouter key
+# Edit backend/.env with your MongoDB URI, Groq key, and OpenRouter key
 ```
 
 ### 2. Start the backend
@@ -388,7 +389,7 @@ App: http://localhost:5173
 
 ## Environment Variables
 
-Copy [`.example.env`](.example.env) to `.env` and fill in your values.
+Copy [`backend/.example.env`](backend/.example.env) to `backend/.env` and fill in your values.
 
 | Variable | Required | Description |
 |---|---|---|
@@ -529,8 +530,8 @@ curl -X POST http://localhost:8000/documents/admin/upload \
 ## Docker
 
 ```bash
-cp .example.env .env
-# Fill in your values
+cp backend/.example.env backend/.env
+# Fill in your values in backend/.env
 
 docker compose up --build
 ```
@@ -546,11 +547,7 @@ docker compose up --build
 ## Security Notes
 
 - **No JWT** — user identity is stored in `localStorage` and `user_id` is sent with API requests. The backend validates ownership on every protected route. Suitable for demos; use JWT or session cookies for production.
-- **Never commit `.env`** — it is listed in `.gitignore`. Use `.example.env` as the template.
+- **Never commit `backend/.env`** — it is listed in `.gitignore`. Use `backend/.example.env` as the template.
 - **Rotate keys** if they are ever exposed in logs or commits.
 
 ---
-
-## License
-
-MIT
