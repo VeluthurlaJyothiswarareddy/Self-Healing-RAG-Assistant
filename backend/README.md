@@ -42,3 +42,4 @@ The backend exposes API routes under `app/api/` including authentication, chat, 
 
 Contributing
 - Follow existing code style. Run the server locally and use `uvicorn --reload` for iterative development.
+# SelfHealingRAG-Backend

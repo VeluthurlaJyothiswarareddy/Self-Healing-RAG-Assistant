@@ -397,7 +397,7 @@ Copy [`backend/.example.env`](backend/.example.env) to `backend/.env` and fill i
 | `DATABASE_NAME` | Yes | Database name (default: `self_healing_rag`) |
 | `LLM_PROVIDER` | Yes | `groq` for Groq chat LLM |
 | `GROQ_API_KEY` | Yes* | Groq API key (*when `LLM_PROVIDER=groq`) |
-| `CHAT_MODEL` | Yes | Groq model, e.g. `llama-3.3-70b-versatile` |
+| `CHAT_MODEL` | Yes | Groq model, e.g. `openai/gpt-oss-120b` |
 | `EMBEDDING_PROVIDER` | Yes | `openrouter` recommended |
 | `OPENROUTER_API_KEY` | Yes* | OpenRouter key (*when `EMBEDDING_PROVIDER=openrouter`) |
 | `EMBEDDING_MODEL` | Yes | e.g. `openai/text-embedding-3-small` |
