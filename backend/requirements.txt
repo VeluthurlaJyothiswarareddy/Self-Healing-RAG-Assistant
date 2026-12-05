@@ -11,6 +11,7 @@ langchain-openai==0.2.14
 langgraph==0.2.60
 openai==1.58.1
 pypdf==5.1.0
+ddgs==9.16.1
 Pillow==13.0.0
 docx2txt==0.8
 pandas==2.2.3

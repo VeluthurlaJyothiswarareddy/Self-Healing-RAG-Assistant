@@ -26,7 +26,13 @@ export default function SourcesPanel({ sources, confidence }) {
           <div className="space-y-1.5">
             {sources.map((src, i) => (
               <div key={i} className="text-xs bg-slate-900/50 rounded-lg px-2.5 py-1.5">
-                <span className="text-emerald-400 font-medium">{src.source_file}</span>
+                {src.url?.startsWith('http') ? (
+                  <a href={src.url} target="_blank" rel="noreferrer" className="text-sky-400 font-medium hover:underline">
+                    🌐 {src.source_file}
+                  </a>
+                ) : (
+                  <span className="text-emerald-400 font-medium">{src.source_file}</span>
+                )}
                 {src.chunk_text && (
                   <p className="text-slate-500 mt-0.5 line-clamp-2">{src.chunk_text}</p>
                 )}

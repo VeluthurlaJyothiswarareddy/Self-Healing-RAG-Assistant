@@ -49,6 +49,15 @@ class LLMService:
             logger.exception("LLM generation failed")
             raise LLMError(str(exc)) from exc
 
+    async def chat(self, messages: list, tools: list[dict] | None = None):
+        """One chat turn. The reply may contain tool calls instead of text."""
+        llm = self._llm.bind_tools(tools) if tools else self._llm
+        try:
+            return await llm.ainvoke(messages)
+        except Exception as exc:
+            logger.exception("LLM generation failed")
+            raise LLMError(str(exc)) from exc
+
     async def generate_json(
         self, system_prompt: str, user_prompt: str, images: list[str] | None = None
     ) -> dict[str, Any]:

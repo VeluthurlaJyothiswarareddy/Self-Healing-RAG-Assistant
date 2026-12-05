@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     hybrid_search: bool = True
     keyword_index_name: str = "keyword_index"
 
+    rag_mode: str = "agentic"  # "agentic" or "classic"
+    agent_max_tool_calls: int = 5
+    agent_max_retries: int = 1
+    web_search_enabled: bool = True
+    web_search_results: int = 4
+    tavily_api_key: str = ""  # optional; DuckDuckGo is used without it
+
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
     admin_key: str = "admin-secret"
 

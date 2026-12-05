@@ -1,5 +1,7 @@
 from langgraph.graph import END, StateGraph
 
+from app.agentic.graph import build_agent_graph
+from app.config import get_settings
 from app.langgraph.edges import (
     route_after_context_grader,
     route_after_critic,
@@ -80,14 +82,14 @@ def build_graph():
     return graph.compile()
 
 
-_rag_graph = None
+_graphs: dict = {}
 
 
 def get_rag_graph():
-    global _rag_graph
-    if _rag_graph is None:
-        _rag_graph = build_graph()
-    return _rag_graph
+    mode = "classic" if get_settings().rag_mode.lower() == "classic" else "agentic"
+    if mode not in _graphs:
+        _graphs[mode] = build_graph() if mode == "classic" else build_agent_graph()
+    return _graphs[mode]
 
 
 async def run_rag_workflow(initial_state: dict) -> dict:
@@ -97,7 +99,7 @@ async def run_rag_workflow(initial_state: dict) -> dict:
 
 
 # Nodes whose LLM output is the answer shown to the user.
-ANSWER_NODES = {"answer_generator", "regenerator"}
+ANSWER_NODES = {"answer_generator", "regenerator", "agent"}
 
 
 async def stream_rag_workflow(initial_state: dict):
@@ -112,6 +114,11 @@ async def stream_rag_workflow(initial_state: dict):
                 # A new draft is starting; any earlier one was rejected.
                 yield "reset", {}
             yield "status", {"node": node}
+        elif kind == "on_chain_end" and event["name"] == node == "agent":
+            output = event["data"].get("output") or {}
+            reply = (output.get("messages") or [None])[-1]
+            for call in getattr(reply, "tool_calls", None) or []:
+                yield "status", {"node": f"tool:{call['name']}"}
         elif kind == "on_chat_model_stream" and node in ANSWER_NODES:
             text = event["data"]["chunk"].content
             if text:

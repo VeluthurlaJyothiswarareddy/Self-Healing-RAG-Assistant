@@ -64,6 +64,7 @@ class SourceItem(BaseModel):
     chunk_id: str
     score: float
     chunk_text: Optional[str] = None
+    url: Optional[str] = None
 
 
 class MessageReplyResponse(BaseModel):

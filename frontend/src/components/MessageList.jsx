@@ -72,6 +72,15 @@ const STATUS_LABELS = {
   re_retriever: 'Searching again…',
   regenerator: 'Rewriting the answer…',
   final_decision: 'Finishing…',
+  agent: 'Thinking…',
+  'tool:search_documents': 'Searching your documents…',
+  'tool:list_files': 'Listing your files…',
+  'tool:read_document': 'Reading the document…',
+  'tool:look_at_image': 'Looking at the image…',
+  'tool:web_search': 'Searching the web…',
+  web_fallback: 'Searching the web…',
+  retry: 'Improving the answer…',
+  finalize: 'Finishing…',
 };
 
 export default function MessageList({ messages, isTyping, status }) {

@@ -99,7 +99,8 @@ export default function ChatPage() {
     try {
       await streamMessage(id, { user_id: user.id, content }, (event, data) => {
         if (event === 'status') {
-          update(() => ({ status: data.node }));
+          // "tools" only says a tool is running; keep the more specific label already shown.
+          if (data.node !== 'tools') update(() => ({ status: data.node }));
         } else if (event === 'reset') {
           update(() => ({ reply: { content: '' } }));
         } else if (event === 'token') {
