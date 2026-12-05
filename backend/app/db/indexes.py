@@ -1,20 +1,31 @@
-VECTOR_INDEX_DEFINITION = {
-    "name": "vector_index",
-    "type": "vectorSearch",
-    "definition": {
-        "fields": [
-            {
-                "type": "vector",
-                "path": "embedding",
-                "numDimensions": 1536,
-                "similarity": "cosine",
-            },
-            {"type": "filter", "path": "user_id"},
-            {"type": "filter", "path": "chat_id"},
-            {"type": "filter", "path": "source_file"},
-        ]
-    },
-}
+import json
+from pathlib import Path
+
+from app.config import get_settings
+
+DEFINITIONS = Path(__file__).parent
+
+
+def search_index_definitions() -> list[dict]:
+    """The Atlas Search indexes the app needs, with names and dimensions taken from settings."""
+    settings = get_settings()
+    vector = json.loads((DEFINITIONS / "vector_index.json").read_text())
+    vector["name"] = settings.vector_index_name
+    vector["definition"]["fields"][0]["numDimensions"] = settings.embedding_dimensions
+    keyword = json.loads((DEFINITIONS / "keyword_index.json").read_text())
+    keyword["name"] = settings.keyword_index_name
+    return [vector, keyword]
+
+
+async def ensure_search_indexes(db) -> list[str]:
+    """Create any missing Atlas Search index. Atlas builds it in the background."""
+    if "vector_documents" not in await db.list_collection_names():
+        await db.create_collection("vector_documents")
+    existing = {index["name"] async for index in db.vector_documents.list_search_indexes()}
+    missing = [d for d in search_index_definitions() if d["name"] not in existing]
+    if missing:
+        await db.command("createSearchIndexes", "vector_documents", indexes=missing)
+    return [d["name"] for d in missing]
 
 
 async def ensure_indexes(db) -> None:

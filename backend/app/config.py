@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     chunk_overlap: int = 200
     max_upload_mb: int = 20
     vector_index_name: str = "vector_index"
+    hybrid_search: bool = True
+    keyword_index_name: str = "keyword_index"
 
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
     admin_key: str = "admin-secret"

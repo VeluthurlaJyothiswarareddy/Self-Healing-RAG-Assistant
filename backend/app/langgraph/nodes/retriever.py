@@ -18,6 +18,7 @@ async def retriever_node(state: dict) -> dict:
 
     docs = await vector_service.search_queries(
         embeddings,
+        query_texts=queries,
         user_id=state.get("user_id"),
         chat_id=state.get("chat_id"),
         scope=state.get("retrieval_scope", "mixed"),

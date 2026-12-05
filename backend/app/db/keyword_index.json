@@ -1,0 +1,21 @@
+{
+  "name": "keyword_index",
+  "type": "search",
+  "definition": {
+    "mappings": {
+      "dynamic": false,
+      "fields": {
+        "chunk_text": {
+          "type": "string",
+          "analyzer": "lucene.english"
+        },
+        "user_id": {
+          "type": "token"
+        },
+        "chat_id": {
+          "type": "token"
+        }
+      }
+    }
+  }
+}

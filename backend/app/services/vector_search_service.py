@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import math
 from typing import Any
@@ -7,6 +8,11 @@ from app.utils.errors import VectorSearchError
 
 logger = logging.getLogger(__name__)
 
+# Standard Reciprocal Rank Fusion constant; larger values flatten the gap between ranks.
+RRF_K = 60
+# Each method returns more candidates than needed, so fusion has something to choose from.
+CANDIDATE_FACTOR = 4
+
 
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     dot = sum(a * b for a, b in zip(vec_a, vec_b))
@@ -15,6 +21,45 @@ def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     if norm_a == 0 or norm_b == 0:
         return 0.0
     return dot / (norm_a * norm_b)
+
+
+def _similarity_score(vec_a: list[float], vec_b: list[float]) -> float:
+    """Cosine similarity on the same 0-1 scale as Atlas vectorSearchScore."""
+    return (1 + _cosine_similarity(vec_a, vec_b)) / 2
+
+
+def _to_result(doc: dict, score: float, scope: str) -> dict[str, Any]:
+    return {
+        "chunk_id": str(doc["_id"]),
+        "chunk_text": doc.get("chunk_text", ""),
+        "source_file": doc.get("source_file", "unknown"),
+        "metadata": doc.get("metadata", {}),
+        "chunk_number": doc.get("chunk_number", 0),
+        "document_id": doc.get("document_id"),
+        "similarity_score": score,
+        "scope": scope,
+    }
+
+
+def reciprocal_rank_fusion(rankings: list[list[dict]], top_k: int) -> list[dict]:
+    """Combine ranked lists by position, since BM25 and cosine scores are not comparable."""
+    fused: dict[str, dict] = {}
+    for ranking in rankings:
+        for rank, item in enumerate(ranking, start=1):
+            entry = fused.setdefault(item["chunk_id"], {**item, "rank_score": 0.0})
+            entry["rank_score"] += 1 / (RRF_K + rank)
+    return sorted(fused.values(), key=lambda x: x["rank_score"], reverse=True)[:top_k]
+
+
+def _search_filter_clauses(filter_query: dict) -> dict:
+    """Translate the MongoDB filter into Atlas Search clauses."""
+    clauses: dict[str, list] = {"filter": [], "mustNot": []}
+    for field, value in filter_query.items():
+        if isinstance(value, dict):
+            clauses["mustNot"].append({"equals": {"path": field, "value": value["$ne"]}})
+        else:
+            clauses["filter"].append({"equals": {"path": field, "value": value}})
+    return {name: items for name, items in clauses.items() if items}
 
 
 class VectorSearchService:
@@ -41,11 +86,52 @@ class VectorSearchService:
         chat_id: str | None,
         top_k: int,
         exclude_chat: bool = False,
+        query_text: str | None = None,
     ) -> list[dict[str, Any]]:
         filter_query = self._build_filter(scope, user_id, chat_id, exclude_chat)
-        if scope == "global_documents":
-            filter_query = {"user_id": None}
+        if not (self.settings.hybrid_search and query_text):
+            return await self._vector_search(query_embedding, filter_query, top_k, scope)
 
+        candidates = top_k * CANDIDATE_FACTOR
+        vector, keyword = await asyncio.gather(
+            self._vector_search(query_embedding, filter_query, candidates, scope),
+            self._keyword_search(query_text, query_embedding, filter_query, candidates, scope),
+        )
+        # Vector results go first so their similarity score is the one kept.
+        return reciprocal_rank_fusion([vector, keyword], top_k)
+
+    async def _keyword_search(
+        self,
+        query_text: str,
+        query_embedding: list[float],
+        filter_query: dict,
+        limit: int,
+        scope: str,
+    ) -> list[dict[str, Any]]:
+        compound = {
+            "must": [{"text": {"query": query_text, "path": "chunk_text"}}],
+            **_search_filter_clauses(filter_query),
+        }
+        pipeline = [
+            {"$search": {"index": self.settings.keyword_index_name, "compound": compound}},
+            {"$limit": limit},
+        ]
+        try:
+            return [
+                _to_result(doc, _similarity_score(query_embedding, doc.get("embedding") or []), scope)
+                async for doc in self.db.vector_documents.aggregate(pipeline)
+            ]
+        except Exception as exc:
+            logger.warning("Keyword search failed for scope %s (%s); using vector results only", scope, exc)
+            return []
+
+    async def _vector_search(
+        self,
+        query_embedding: list[float],
+        filter_query: dict,
+        top_k: int,
+        scope: str,
+    ) -> list[dict[str, Any]]:
         pipeline = [
             {
                 "$vectorSearch": {
@@ -76,20 +162,10 @@ class VectorSearchService:
             del pipeline[0]["$vectorSearch"]["filter"]
 
         try:
-            results = []
-            async for doc in self.db.vector_documents.aggregate(pipeline):
-                results.append(
-                    {
-                        "chunk_id": str(doc["_id"]),
-                        "chunk_text": doc.get("chunk_text", ""),
-                        "source_file": doc.get("source_file", "unknown"),
-                        "metadata": doc.get("metadata", {}),
-                        "chunk_number": doc.get("chunk_number", 0),
-                        "document_id": doc.get("document_id"),
-                        "similarity_score": float(doc.get("score", 0.0)),
-                        "scope": scope,
-                    }
-                )
+            results = [
+                _to_result(doc, float(doc.get("score", 0.0)), scope)
+                async for doc in self.db.vector_documents.aggregate(pipeline)
+            ]
 
             if not results and filter_query:
                 logger.warning(
@@ -122,19 +198,7 @@ class VectorSearchService:
             embedding = doc.get("embedding")
             if not embedding:
                 continue
-            score = _cosine_similarity(query_embedding, embedding)
-            results.append(
-                {
-                    "chunk_id": str(doc["_id"]),
-                    "chunk_text": doc.get("chunk_text", ""),
-                    "source_file": doc.get("source_file", "unknown"),
-                    "metadata": doc.get("metadata", {}),
-                    "chunk_number": doc.get("chunk_number", 0),
-                    "document_id": doc.get("document_id"),
-                    "similarity_score": score,
-                    "scope": scope,
-                }
-            )
+            results.append(_to_result(doc, _similarity_score(query_embedding, embedding), scope))
         results.sort(key=lambda x: x["similarity_score"], reverse=True)
         return results[:top_k]
 
@@ -147,6 +211,7 @@ class VectorSearchService:
         scope: str,
         top_k: int | None = None,
         exclude_current_chat: bool = False,
+        query_text: str | None = None,
     ) -> list[dict[str, Any]]:
         k = top_k or self.settings.top_k
 
@@ -159,33 +224,35 @@ class VectorSearchService:
             for s in scopes:
                 exclude = exclude_current_chat and s == "user_documents"
                 all_results.extend(
-                    await self._search_scope(query_embedding, s, user_id, chat_id, k, exclude_chat=exclude)
+                    await self._search_scope(
+                        query_embedding, s, user_id, chat_id, k, exclude_chat=exclude, query_text=query_text
+                    )
                 )
             return self._merge_and_rerank(all_results, k)
 
         if scope == "user_documents" and exclude_current_chat:
             results = await self._search_scope(
-                query_embedding, scope, user_id, chat_id, k, exclude_chat=True
+                query_embedding, scope, user_id, chat_id, k, exclude_chat=True, query_text=query_text
             )
             if not results:
                 results = await self._search_scope(
-                    query_embedding, "global_documents", user_id, chat_id, k
+                    query_embedding, "global_documents", user_id, chat_id, k, query_text=query_text
                 )
             return self._merge_and_rerank(results, k)
 
         if scope in {"chat_documents", "user_documents", "global_documents"}:
-            results = await self._search_scope(query_embedding, scope, user_id, chat_id, k)
+            results = await self._search_scope(query_embedding, scope, user_id, chat_id, k, query_text=query_text)
             if not results and scope == "chat_documents":
                 user_results = await self._search_scope(
-                    query_embedding, "user_documents", user_id, chat_id, k, exclude_chat=False
+                    query_embedding, "user_documents", user_id, chat_id, k, exclude_chat=False, query_text=query_text
                 )
                 global_results = await self._search_scope(
-                    query_embedding, "global_documents", user_id, chat_id, k
+                    query_embedding, "global_documents", user_id, chat_id, k, query_text=query_text
                 )
                 return self._merge_and_rerank(user_results + global_results, k)
             if not results and scope == "user_documents":
                 results = await self._search_scope(
-                    query_embedding, "global_documents", user_id, chat_id, k
+                    query_embedding, "global_documents", user_id, chat_id, k, query_text=query_text
                 )
             return self._merge_and_rerank(results, k)
 
@@ -194,7 +261,9 @@ class VectorSearchService:
     def _merge_and_rerank(self, results: list[dict[str, Any]], top_k: int) -> list[dict[str, Any]]:
         seen: set[str] = set()
         merged: list[dict[str, Any]] = []
-        for item in sorted(results, key=lambda x: x.get("similarity_score", 0), reverse=True):
+        for item in sorted(
+            results, key=lambda x: x.get("rank_score", x.get("similarity_score", 0)), reverse=True
+        ):
             chunk_id = item.get("chunk_id")
             if chunk_id in seen:
                 continue
@@ -213,9 +282,11 @@ class VectorSearchService:
         scope: str,
         top_k: int | None = None,
         exclude_current_chat: bool = False,
+        query_texts: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         all_results: list[dict[str, Any]] = []
-        for embedding in query_embeddings:
+        texts = query_texts or [None] * len(query_embeddings)
+        for embedding, text in zip(query_embeddings, texts):
             all_results.extend(
                 await self.search(
                     embedding,
@@ -224,6 +295,7 @@ class VectorSearchService:
                     scope=scope,
                     top_k=top_k,
                     exclude_current_chat=exclude_current_chat,
+                    query_text=text,
                 )
             )
         return self._merge_and_rerank(all_results, top_k or self.settings.top_k)
