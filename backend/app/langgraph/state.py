@@ -7,6 +7,7 @@ class GraphState(TypedDict, total=False):
     question: str
     chat_history: list
     uploaded_files: list
+    new_image_ids: list
     retrieval_scope: str
     retrieval_queries: list
     retrieved_docs: list

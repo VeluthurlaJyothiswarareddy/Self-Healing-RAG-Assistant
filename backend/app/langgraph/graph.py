@@ -94,3 +94,27 @@ async def run_rag_workflow(initial_state: dict) -> dict:
     graph = get_rag_graph()
     result = await graph.ainvoke(initial_state)
     return result
+
+
+# Nodes whose LLM output is the answer shown to the user.
+ANSWER_NODES = {"answer_generator", "regenerator"}
+
+
+async def stream_rag_workflow(initial_state: dict):
+    """Yield (event, data) pairs: "status", "reset", "token" and finally "result"."""
+    graph = get_rag_graph()
+    async for event in graph.astream_events(initial_state, version="v2"):
+        kind = event["event"]
+        node = event.get("metadata", {}).get("langgraph_node")
+
+        if kind == "on_chain_start" and event["name"] == node and node != "__start__":
+            if node in ANSWER_NODES:
+                # A new draft is starting; any earlier one was rejected.
+                yield "reset", {}
+            yield "status", {"node": node}
+        elif kind == "on_chat_model_stream" and node in ANSWER_NODES:
+            text = event["data"]["chunk"].content
+            if text:
+                yield "token", {"text": text}
+        elif kind == "on_chain_end" and not event.get("parent_ids"):
+            yield "result", event["data"]["output"]

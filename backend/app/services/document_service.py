@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from pathlib import Path
 
@@ -8,7 +9,9 @@ from app.models.helpers import serialize_document, utcnow
 from app.services.chunking_service import chunk_text
 from app.services.embedding_service import get_embedding_service
 from app.services.extraction_service import extract_text
+from app.services.image_service import describe_image
 from app.utils.errors import AppError, NotFoundError
+from app.utils.images import IMAGE_TYPES, prepare_image
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +32,14 @@ class DocumentService:
         if len(content) > max_bytes:
             raise AppError(f"File exceeds maximum size of {self.settings.max_upload_mb}MB", status_code=400)
 
-        text_content = extract_text(filename, content)
         file_type = Path(filename).suffix.lower().lstrip(".")
+        image_data = None
+        if file_type in IMAGE_TYPES:
+            image_data = await asyncio.to_thread(prepare_image, content)
+            # The description makes the image searchable alongside text documents.
+            text_content = await describe_image(image_data, filename)
+        else:
+            text_content = extract_text(filename, content)
 
         doc = {
             "user_id": user_id,
@@ -40,6 +49,8 @@ class DocumentService:
             "text_content": text_content,
             "upload_time": utcnow(),
         }
+        if image_data:
+            doc["image_data"] = image_data
         result = await self.db.documents.insert_one(doc)
         document_id = str(result.inserted_id)
         doc["_id"] = result.inserted_id
@@ -76,12 +87,34 @@ class DocumentService:
         return serialize_document(doc)
 
     async def list_chat_documents(self, chat_id: str) -> list[dict]:
-        cursor = self.db.documents.find({"chat_id": chat_id}).sort("upload_time", -1)
+        cursor = self.db.documents.find(
+            {"chat_id": chat_id}, {"image_data": 0, "text_content": 0}
+        ).sort("upload_time", -1)
         return [serialize_document(doc) async for doc in cursor]
 
     async def get_uploaded_filenames(self, chat_id: str) -> list[str]:
         cursor = self.db.documents.find({"chat_id": chat_id}, {"file_name": 1})
         return [doc["file_name"] async for doc in cursor]
+
+    async def get_new_image_ids(self, chat_id: str) -> list[str]:
+        """Images uploaded since the last question, i.e. attached to the one being asked now."""
+        query = {"chat_id": chat_id, "file_type": {"$in": list(IMAGE_TYPES)}}
+        last = await self.db.messages.find_one(
+            {"chat_id": chat_id, "role": "user"}, sort=[("created_at", -1)]
+        )
+        if last:
+            query["upload_time"] = {"$gt": last["created_at"]}
+        return [str(doc["_id"]) async for doc in self.db.documents.find(query, {"_id": 1})]
+
+    async def get_image(self, document_id: str, user_id: str) -> bytes:
+        doc = None
+        if user_id and ObjectId.is_valid(document_id):
+            doc = await self.db.documents.find_one(
+                {"_id": ObjectId(document_id), "user_id": user_id}, {"image_data": 1}
+            )
+        if not doc or not doc.get("image_data"):
+            raise NotFoundError("Image not found")
+        return doc["image_data"]
 
     async def delete_document(self, document_id: str, user_id: str | None = None) -> None:
         if not ObjectId.is_valid(document_id):

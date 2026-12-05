@@ -17,16 +17,31 @@ class LLMService:
         self._llm = ChatOpenAI(
             model=self.settings.chat_model,
             temperature=self.settings.chat_temperature,
-            openai_api_key=self.settings.chat_api_key,
-            openai_api_base=self.settings.chat_api_base,
+            openai_api_key=self.settings.groq_api_key,
+            openai_api_base=self.settings.groq_api_base,
+        )
+        self._vision_llm = ChatOpenAI(
+            model=self.settings.vision_model,
+            temperature=self.settings.chat_temperature,
+            openai_api_key=self.settings.groq_api_key,
+            openai_api_base=self.settings.groq_api_base,
         )
 
-    async def generate(self, system_prompt: str, user_prompt: str) -> str:
+    async def generate(
+        self, system_prompt: str, user_prompt: str, images: list[str] | None = None
+    ) -> str:
+        """Images are data URLs; when given, the vision model is used."""
+        llm, content = self._llm, user_prompt
+        if images:
+            llm = self._vision_llm
+            content = [{"type": "text", "text": user_prompt}] + [
+                {"type": "image_url", "image_url": {"url": url}} for url in images
+            ]
         try:
-            response = await self._llm.ainvoke(
+            response = await llm.ainvoke(
                 [
                     SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_prompt),
+                    HumanMessage(content=content),
                 ]
             )
             return response.content.strip()
@@ -34,10 +49,13 @@ class LLMService:
             logger.exception("LLM generation failed")
             raise LLMError(str(exc)) from exc
 
-    async def generate_json(self, system_prompt: str, user_prompt: str) -> dict[str, Any]:
+    async def generate_json(
+        self, system_prompt: str, user_prompt: str, images: list[str] | None = None
+    ) -> dict[str, Any]:
         text = await self.generate(
             system_prompt + "\nRespond with valid JSON only. No markdown fences.",
             user_prompt,
+            images=images,
         )
         text = text.strip()
         if text.startswith("```"):

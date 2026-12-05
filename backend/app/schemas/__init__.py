@@ -80,4 +80,5 @@ class DocumentResponse(BaseModel):
     chat_id: Optional[str]
     file_name: str
     file_type: str
+    is_image: bool = False
     upload_time: datetime

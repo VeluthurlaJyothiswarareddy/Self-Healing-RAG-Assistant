@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bars3Icon } from '@heroicons/react/24/outline';
 import { useAuth } from '../contexts/AuthContext';
-import { chatApi, documentsApi } from '../services/api';
+import { chatApi, documentsApi, streamMessage } from '../services/api';
 import Sidebar from '../components/Sidebar';
 import MessageList from '../components/MessageList';
 import ChatInput from '../components/ChatInput';
+import { groupAttachments } from '../utils/attachments';
 
 export default function ChatPage() {
   const { user } = useAuth();
@@ -14,7 +15,8 @@ export default function ChatPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [localMessages, setLocalMessages] = useState([]);
+  const [stream, setStream] = useState(null); // the reply currently being generated
+  const [sendError, setSendError] = useState(null);
 
   const { data: chats = [] } = useQuery({
     queryKey: ['chats', user?.id],
@@ -38,16 +40,12 @@ export default function ChatPage() {
     queryKey: ['documents', chatId],
     queryFn: async () => {
       const { data } = await documentsApi.list(chatId);
-      return data;
+      return data.map((doc) =>
+        doc.is_image ? { ...doc, imageUrl: documentsApi.imageUrl(doc.id, user.id) } : doc,
+      );
     },
     enabled: !!chatId,
   });
-
-  useEffect(() => {
-    if (chatDetail?.messages) {
-      setLocalMessages(chatDetail.messages);
-    }
-  }, [chatDetail]);
 
   const createChatMutation = useMutation({
     mutationFn: () => chatApi.create({ user_id: user.id }),
@@ -65,40 +63,14 @@ export default function ChatPage() {
     },
   });
 
-  const sendMutation = useMutation({
-    mutationFn: (content) =>
-      chatApi.sendMessage(chatId, { user_id: user.id, content }),
-    onMutate: async (content) => {
-      const tempUser = {
-        id: `temp-${Date.now()}`,
-        role: 'user',
-        content,
-        sources: [],
-        confidence: null,
-      };
-      setLocalMessages((prev) => [...prev, tempUser]);
-    },
-    onSuccess: ({ data }) => {
-      const assistantMsg = {
-        id: `assistant-${Date.now()}`,
-        role: 'assistant',
-        content: data.answer,
-        sources: data.sources,
-        confidence: data.confidence,
-      };
-      setLocalMessages((prev) => [...prev, assistantMsg]);
-      queryClient.invalidateQueries({ queryKey: ['chat', chatId] });
-      queryClient.invalidateQueries({ queryKey: ['chats'] });
-    },
-    onError: () => {
-      setLocalMessages((prev) => prev.slice(0, -1));
-    },
-  });
-
   const uploadMutation = useMutation({
-    mutationFn: (file) => chatApi.upload(chatId, user.id, file),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['documents', chatId] });
+    mutationFn: ({ id, file }) => chatApi.upload(id, user.id, file),
+    onMutate: () => setSendError(null),
+    onSuccess: (_, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ['documents', id] });
+    },
+    onError: (err, { id }) => {
+      setSendError({ chatId: id, message: err.response?.data?.detail || 'Upload failed' });
     },
   });
 
@@ -112,25 +84,86 @@ export default function ChatPage() {
     setSidebarOpen(false);
   };
 
+  const sendMessage = async (id, content, history, attachments) => {
+    setSendError(null);
+    setStream({
+      chatId: id,
+      history,
+      question: content,
+      attachments,
+      reply: { content: '' },
+      status: null,
+    });
+    const update = (change) => setStream((s) => ({ ...s, ...change(s) }));
+
+    try {
+      await streamMessage(id, { user_id: user.id, content }, (event, data) => {
+        if (event === 'status') {
+          update(() => ({ status: data.node }));
+        } else if (event === 'reset') {
+          update(() => ({ reply: { content: '' } }));
+        } else if (event === 'token') {
+          update((s) => ({ reply: { content: s.reply.content + data.text } }));
+        } else if (event === 'done') {
+          // The verified answer replaces whatever was streamed.
+          update(() => ({
+            status: null,
+            reply: { content: data.answer, sources: data.sources, confidence: data.confidence },
+          }));
+        }
+      });
+    } catch (err) {
+      setSendError({ chatId: id, message: err.message });
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ['chat', id] });
+      queryClient.invalidateQueries({ queryKey: ['chats'] });
+      setStream(null);
+    }
+  };
+
+  // Until the messages have loaded we can't tell which documents were already sent.
+  const saved = chatId && chatDetail
+    ? groupAttachments(chatDetail.messages, documents)
+    : { messages: [], pending: [] };
+
   const handleSend = (content) => {
     if (!chatId) {
       createChatMutation.mutate(undefined, {
-        onSuccess: ({ data }) => {
-          navigate(`/chat/${data.id}`);
-          setTimeout(() => {
-            chatApi.sendMessage(data.id, { user_id: user.id, content }).then(() => {
-              queryClient.invalidateQueries({ queryKey: ['chat', data.id] });
-              queryClient.invalidateQueries({ queryKey: ['chats'] });
-            });
-          }, 300);
-        },
+        onSuccess: ({ data }) => sendMessage(data.id, content, [], []),
       });
       return;
     }
-    sendMutation.mutate(content);
+    sendMessage(chatId, content, saved.messages, saved.pending);
   };
 
-  const isBusy = sendMutation.isPending || createChatMutation.isPending || uploadMutation.isPending;
+  const handleUpload = (file) => {
+    if (!chatId) {
+      createChatMutation.mutate(undefined, {
+        onSuccess: ({ data }) => uploadMutation.mutate({ id: data.id, file }),
+      });
+      return;
+    }
+    uploadMutation.mutate({ id: chatId, file });
+  };
+
+  const activeStream = stream && stream.chatId === chatId ? stream : null;
+  let messages = saved.messages;
+  if (activeStream) {
+    messages = [
+      ...activeStream.history,
+      {
+        id: 'pending-user',
+        role: 'user',
+        content: activeStream.question,
+        attachments: activeStream.attachments,
+      },
+    ];
+    if (activeStream.reply.content) {
+      messages.push({ id: 'pending-reply', role: 'assistant', ...activeStream.reply });
+    }
+  }
+
+  const isBusy = !!stream || createChatMutation.isPending || uploadMutation.isPending;
 
   return (
     <div className="flex h-screen bg-slate-900">
@@ -154,13 +187,21 @@ export default function ChatPage() {
           </h1>
         </header>
 
-        <MessageList messages={localMessages} isTyping={sendMutation.isPending} />
+        <MessageList
+          messages={messages}
+          isTyping={!!activeStream && !activeStream.reply.content}
+          status={activeStream?.status}
+        />
+
+        {sendError && sendError.chatId === chatId && (
+          <p className="w-full max-w-4xl mx-auto px-4 pb-2 text-sm text-red-400">{sendError.message}</p>
+        )}
 
         <ChatInput
           onSend={handleSend}
-          onUpload={(file) => chatId && uploadMutation.mutate(file)}
+          onUpload={handleUpload}
           disabled={isBusy}
-          documents={documents}
+          documents={activeStream ? [] : saved.pending}
         />
       </main>
     </div>

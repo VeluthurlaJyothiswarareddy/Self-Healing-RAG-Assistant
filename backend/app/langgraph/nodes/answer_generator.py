@@ -1,4 +1,5 @@
 from app.langgraph.prompts import INSUFFICIENT_MESSAGE
+from app.services.image_service import load_images
 from app.services.llm_service import get_llm_service
 
 ANSWER_SYSTEM_PROMPT = """You are a grounded RAG assistant that answers like ChatGPT.
@@ -38,7 +39,7 @@ Answer structure preference:
 """
 
 
-def _format_context(docs: list) -> str:
+def format_context(docs: list) -> str:
     if not docs:
         return "No context available."
     parts = []
@@ -81,7 +82,7 @@ async def answer_generator_node(state: dict) -> dict:
 
     llm = get_llm_service()
     history = state.get("chat_history", [])
-    context = _format_context(docs)
+    context = format_context(docs)
     files = sorted({d.get("source_file", "unknown") for d in docs})
 
     user = f"""Conversation history (for tone only; retrieval context has priority):
@@ -96,6 +97,10 @@ Context:
 
 Remember: respond in polished Markdown with headings, bullet lists, and tables where useful. Put a short Sources section at the end."""
 
-    answer = await llm.generate(ANSWER_SYSTEM_PROMPT, user)
+    image_names, images = await load_images(docs)
+    if images:
+        user += f"\n\nAttached images, in order: {image_names}. What is visible in them is part of the context."
+
+    answer = await llm.generate(ANSWER_SYSTEM_PROMPT, user, images=images)
     sources = _build_sources(docs)
     return {"answer": answer, "sources": sources}

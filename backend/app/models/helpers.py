@@ -3,6 +3,8 @@ from typing import Any, Dict, List, Optional
 
 from bson import ObjectId
 
+from app.utils.images import IMAGE_TYPES
+
 
 def serialize_user(doc: dict) -> dict:
     return {
@@ -42,6 +44,7 @@ def serialize_document(doc: dict) -> dict:
         "chat_id": doc.get("chat_id"),
         "file_name": doc["file_name"],
         "file_type": doc["file_type"],
+        "is_image": doc["file_type"] in IMAGE_TYPES,
         "upload_time": doc["upload_time"],
     }
 

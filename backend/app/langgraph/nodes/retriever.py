@@ -23,4 +23,22 @@ async def retriever_node(state: dict) -> dict:
         scope=state.get("retrieval_scope", "mixed"),
         exclude_current_chat=state.get("exclude_current_chat", False),
     )
+
+    # Images attached to this question are always included, whatever the search ranked.
+    new_ids = state.get("new_image_ids")
+    if new_ids:
+        attached = [
+            {
+                "chunk_id": str(c["_id"]),
+                "chunk_text": c.get("chunk_text", ""),
+                "source_file": c.get("source_file", "unknown"),
+                "metadata": c.get("metadata", {}),
+                "chunk_number": c.get("chunk_number", 0),
+                "document_id": c.get("document_id"),
+                "similarity_score": 1.0,
+            }
+            async for c in db.vector_documents.find({"document_id": {"$in": new_ids}}, {"embedding": 0})
+        ]
+        seen = {c["chunk_id"] for c in attached}
+        docs = attached + [d for d in docs if d["chunk_id"] not in seen]
     return {"retrieved_docs": docs}

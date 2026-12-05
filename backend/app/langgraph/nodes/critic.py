@@ -1,4 +1,6 @@
+from app.langgraph.nodes.answer_generator import format_context
 from app.langgraph.prompts import INSUFFICIENT_MESSAGE
+from app.services.image_service import load_images
 from app.services.llm_service import get_llm_service
 
 
@@ -25,9 +27,8 @@ async def critic_node(state: dict) -> dict:
         }
 
     llm = get_llm_service()
-    context = "\n\n".join(
-        f"[{d.get('source_file')}] {d.get('chunk_text', '')[:500]}" for d in docs[:5]
-    )
+    # Judge against exactly what the answer was written from.
+    context = format_context(docs)
 
     system = """You are a critic evaluating RAG answers.
 Evaluate groundedness, hallucination risk, completeness, citation validity.
@@ -42,7 +43,11 @@ Return JSON:
 Context: {context}
 Answer: {answer}"""
 
-    critique = await llm.generate_json(system, user)
+    image_names, images = await load_images(docs)
+    if images:
+        user += f"\nAttached images, in order: {image_names}. They are part of the context."
+
+    critique = await llm.generate_json(system, user, images=images)
     verdict = critique.get("verdict", "FAIL").upper()
     confidence = float(critique.get("confidence", 0))
 

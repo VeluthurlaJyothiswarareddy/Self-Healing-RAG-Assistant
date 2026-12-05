@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { PaperClipIcon } from '@heroicons/react/24/outline';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import SourcesPanel from './SourcesPanel';
@@ -61,64 +62,102 @@ const markdownComponents = {
   hr: () => <hr className="my-4 border-slate-600" />,
 };
 
-export default function MessageList({ messages, isTyping }) {
+const STATUS_LABELS = {
+  intent_router: 'Understanding the question…',
+  retriever: 'Searching documents…',
+  context_grader: 'Checking the context…',
+  answer_generator: 'Writing the answer…',
+  critic: 'Verifying the answer…',
+  query_rewriter: 'Refining the search…',
+  re_retriever: 'Searching again…',
+  regenerator: 'Rewriting the answer…',
+  final_decision: 'Finishing…',
+};
+
+export default function MessageList({ messages, isTyping, status }) {
   const bottomRef = useRef(null);
+
+  const lastContent = messages.at(-1)?.content;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isTyping]);
+  }, [messages.length, lastContent, isTyping]);
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-6 space-y-6">
-      {messages.length === 0 && !isTyping && (
-        <div className="text-center text-slate-500 mt-20">
-          <h2 className="text-xl font-medium text-slate-300 mb-2">Self-Healing RAG Assistant</h2>
-          <p className="text-sm">Upload documents and ask questions. Answers are grounded in your data.</p>
-        </div>
-      )}
-
-      {messages.map((msg) => (
-        <div
-          key={msg.id}
-          className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-        >
-          <div
-            className={`max-w-[90%] md:max-w-[75%] rounded-2xl px-4 py-3 ${
-              msg.role === 'user'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-slate-800 text-slate-100 border border-slate-700'
-            }`}
-          >
-            {msg.role === 'assistant' ? (
-              <div className="markdown-body">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                  {msg.content}
-                </ReactMarkdown>
-              </div>
-            ) : (
-              <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
-            )}
-
-            {msg.role === 'assistant' && (msg.sources?.length > 0 || msg.confidence != null) && (
-              <SourcesPanel sources={msg.sources || []} confidence={msg.confidence} />
-            )}
+    <div className="flex-1 overflow-y-auto px-4 py-6">
+      {/* Same centred column width as the input box; the scrollbar stays at the window edge. */}
+      <div className="max-w-4xl mx-auto space-y-6">
+        {messages.length === 0 && !isTyping && (
+          <div className="text-center text-slate-500 mt-20">
+            <h2 className="text-xl font-medium text-slate-300 mb-2">Self-Healing RAG Assistant</h2>
+            <p className="text-sm">Upload documents and ask questions. Answers are grounded in your data.</p>
           </div>
-        </div>
-      ))}
+        )}
 
-      {isTyping && (
-        <div className="flex justify-start">
-          <div className="bg-slate-800 border border-slate-700 rounded-2xl px-4 py-3">
-            <div className="flex gap-1.5">
-              <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" />
-              <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce [animation-delay:0.15s]" />
-              <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce [animation-delay:0.3s]" />
+        {messages.map((msg) => (
+          <div
+            key={msg.id}
+            className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+          >
+            <div
+              className={`max-w-[90%] md:max-w-[75%] rounded-2xl px-4 py-3 ${
+                msg.role === 'user'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-800 text-slate-100 border border-slate-700'
+              }`}
+            >
+              {msg.role === 'assistant' ? (
+                <div className="markdown-body">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                    {msg.content}
+                  </ReactMarkdown>
+                </div>
+              ) : (
+                <>
+                  {msg.attachments?.length > 0 && (
+                    <div className="flex flex-wrap justify-end gap-2 mb-2">
+                      {msg.attachments.map((doc) => doc.imageUrl ? (
+                          <a key={doc.id} href={doc.imageUrl} target="_blank" rel="noreferrer">
+                            <img src={doc.imageUrl} alt={doc.file_name} className="max-h-48 rounded-lg" />
+                          </a>
+                        ) : (
+                        <span
+                          key={doc.id}
+                          className="flex items-center gap-1 text-xs bg-emerald-700 px-2.5 py-1 rounded-lg"
+                        >
+                          <PaperClipIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="break-all">{doc.file_name}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                </>
+              )}
+
+              {msg.role === 'assistant' && (msg.sources?.length > 0 || msg.confidence != null) && (
+                <SourcesPanel sources={msg.sources || []} confidence={msg.confidence} />
+              )}
             </div>
           </div>
-        </div>
-      )}
+        ))}
 
-      <div ref={bottomRef} />
+        {isTyping && (
+          <div className="flex justify-start">
+            <div className="bg-slate-800 border border-slate-700 rounded-2xl px-4 py-3">
+              <div className="flex gap-1.5">
+                <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" />
+                <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce [animation-delay:0.15s]" />
+                <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce [animation-delay:0.3s]" />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {STATUS_LABELS[status] && <p className="text-xs text-slate-500">{STATUS_LABELS[status]}</p>}
+
+        <div ref={bottomRef} />
+      </div>
     </div>
   );
 }

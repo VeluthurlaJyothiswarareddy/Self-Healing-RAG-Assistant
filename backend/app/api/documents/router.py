@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 
 from app.api.deps import get_db
 from app.schemas import DocumentResponse
 from app.services.document_service import DocumentService
+from app.utils.images import IMAGE_MIME
 
 router = APIRouter()
 
@@ -11,6 +12,12 @@ router = APIRouter()
 async def list_documents(chat_id: str, db=Depends(get_db)):
     service = DocumentService(db)
     return await service.list_chat_documents(chat_id)
+
+
+@router.get("/{document_id}/image")
+async def get_image(document_id: str, user_id: str, db=Depends(get_db)):
+    data = await DocumentService(db).get_image(document_id, user_id)
+    return Response(content=bytes(data), media_type=IMAGE_MIME, headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.delete("/{document_id}")

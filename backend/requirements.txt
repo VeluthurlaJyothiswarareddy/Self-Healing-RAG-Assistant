@@ -8,11 +8,10 @@ passlib[bcrypt]==1.7.4
 bcrypt==4.2.1
 langchain==0.3.13
 langchain-openai==0.2.14
-langchain-google-genai==2.0.8
-langchain-community==0.3.13
 langgraph==0.2.60
 openai==1.58.1
 pypdf==5.1.0
+Pillow==13.0.0
 docx2txt==0.8
 pandas==2.2.3
 openpyxl==3.1.5

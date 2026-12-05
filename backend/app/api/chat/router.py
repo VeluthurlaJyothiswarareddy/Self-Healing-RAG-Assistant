@@ -1,4 +1,7 @@
+import json
+
 from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_db, get_user_or_404, verify_chat_owner
 from app.schemas import (
@@ -49,6 +52,22 @@ async def send_message(chat_id: str, payload: SendMessageRequest, db=Depends(get
     await verify_chat_owner(chat_id, payload.user_id, db)
     service = MessageService(db)
     return await service.send_message(chat_id, payload.user_id, payload.content)
+
+
+@router.post("/{chat_id}/message/stream")
+async def stream_message(chat_id: str, payload: SendMessageRequest, db=Depends(get_db)):
+    await verify_chat_owner(chat_id, payload.user_id, db)
+    service = MessageService(db)
+
+    async def events():
+        async for event, data in service.stream_message(chat_id, payload.user_id, payload.content):
+            yield f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/{chat_id}/upload")
