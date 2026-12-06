@@ -1,0 +1,4 @@
+results/
+.venv/
+.deepeval/
+.deepeval_telemetry.txt

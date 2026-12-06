@@ -64,9 +64,19 @@ async def _find_file(state: dict, file_name: str, projection: dict) -> dict | No
     )
 
 
-def _evidence(text: str, sources: list | None = None, found: bool | None = None) -> dict:
-    """found says whether the tool actually returned information (by default: it has sources)."""
-    return {"text": text, "sources": sources or [], "found": bool(sources) if found is None else found}
+def _evidence(
+    text: str, sources: list | None = None, found: bool | None = None, contexts: list[str] | None = None
+) -> dict:
+    """found says whether the tool actually returned information (by default: it has sources).
+
+    contexts are the separate pieces of text the answer can draw on (used by the evaluations).
+    """
+    return {
+        "text": text,
+        "sources": sources or [],
+        "found": bool(sources) if found is None else found,
+        "contexts": contexts if contexts is not None else [text],
+    }
 
 
 async def search_documents(state: dict, query: str) -> dict:
@@ -86,7 +96,7 @@ async def search_documents(state: dict, query: str) -> dict:
         }
         for c in chunks
     ]
-    return _evidence(text, sources)
+    return _evidence(text, sources, contexts=[c["chunk_text"] for c in chunks])
 
 
 async def list_files(state: dict) -> dict:
@@ -118,7 +128,7 @@ async def look_at_image(state: dict, file_name: str, question: str) -> dict:
         "Answer from what is visible in the image. Do not guess.", question, images=[to_data_url(doc["image_data"])]
     )
     source = {"source_file": file_name, "chunk_id": str(doc["_id"]), "score": 1.0, "chunk_text": seen[:300]}
-    return _evidence(f"[Image {file_name}]\n{seen}", [source])
+    return _evidence(f"[Image {file_name}]\n{seen}", [source], contexts=[seen])
 
 
 async def web_search(state: dict, query: str) -> dict:
@@ -133,7 +143,7 @@ async def web_search(state: dict, query: str) -> dict:
          "chunk_text": r["snippet"][:300]}
         for r in results
     ]
-    return _evidence(text, sources)
+    return _evidence(text, sources, contexts=[r["snippet"] for r in results])
 
 
 TOOLS = {f.__name__: f for f in (search_documents, list_files, read_document, look_at_image, web_search)}
